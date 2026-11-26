@@ -189,8 +189,27 @@ class RotationRenderer {
 
         (self.debouncers ?? []).forEach((d) => d.cancel());
         self.debouncers = [onResize, onBoundary];
-        window.addEventListener('resize', onResize, { signal });
-        window.addEventListener('resize', onBoundary, { signal });
+
+        // Watch the container itself rather than the window: in an embedding page
+        // (e.g. Triple Performance) its width can change after the first render
+        // without any window resize (layout settling, sidebar, tabs...) (#49).
+        if (typeof ResizeObserver !== 'undefined') {
+            let lastWidth = self.container.clientWidth;
+            const observer = new ResizeObserver(() => {
+                const width = self.container.clientWidth;
+                if (width === lastWidth)
+                    return; // height changes (e.g. transcript expanded) don't matter
+                lastWidth = width;
+                onResize();
+                onBoundary();
+            });
+            observer.observe(self.container);
+            signal.addEventListener('abort', () => observer.disconnect());
+        }
+        else {
+            window.addEventListener('resize', onResize, { signal });
+            window.addEventListener('resize', onBoundary, { signal });
+        }
     }
 
     resize() {
@@ -379,7 +398,8 @@ class RotationRenderer {
         }
 
         if (this.data.options?.climate_data?.temperatures.length == 12 &&
-            this.data.options?.climate_data?.precipitations.length == 12) {
+            this.data.options?.climate_data?.precipitations.length == 12 &&
+            !self.isNarrowViewport()) {
             option.toolbox.feature.myToolShowClimate.show = true;
         }
 
@@ -1276,10 +1296,14 @@ class RotationRenderer {
             }
         };
 
-        // On a narrow (mobile) display, hide the toolbox entirely so the tools
-        // don't crowd the chart.
-        if (self.isNarrowViewport())
-            option.toolbox.show = false;
+        // On a narrow (mobile) display, only keep the transcription button so the
+        // tools don't crowd the chart, but the transcript can still be toggled (#49).
+        if (self.isNarrowViewport()) {
+            Object.entries(option.toolbox.feature).forEach(([name, feature]) => {
+                if (name !== 'myToolShowTranscription')
+                    feature.show = false;
+            });
+        }
 
         return option;
     }
