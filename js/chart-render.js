@@ -356,6 +356,9 @@ class RotationRenderer {
                     data: categories,
                     axisLabel: {
                         width: 100,
+                        // On a narrow (mobile) display, give the space of the
+                        // series names to the chart itself (#45)
+                        show: !self.isNarrowViewport(),
                     }
                 },
                 {
@@ -1198,11 +1201,20 @@ class RotationRenderer {
             });
         }
 
+        // On a narrow (mobile) display the full tooltip would cover the whole
+        // chart: only show the name and dates (the description is in the
+        // transcript) and keep the tooltip inside the chart (#45).
+        const narrow = self.isNarrowViewport();
+
         option.tooltip = {
             transitionDuration: 0,
             hideDelay: 1000,
             extraCssText: "text-wrap: wrap;",
+            confine: narrow,
             position: function (pos, params, el, elRect, size) {
+                if (narrow)
+                    return { bottom: 10, left: 5 };
+
                 var obj = { bottom: 10 };
                 obj[['left', 'right'][+(pos[0] < size.viewSize[0] / 2)]] = 30;
                 return obj;
@@ -1218,7 +1230,8 @@ class RotationRenderer {
                     if (params.data.duration >= 24)
                         duration = Math.floor(params.data.duration / 12) + ' ans' + ((params.data.duration % 12) > 0 ? ' et ' + (params.data.duration % 12) + ' mois' : '');
 
-                    return params.marker + ' <b>' + params.name + '</b><div class="step_dates"><b>' + duration + '</b> (' + start + ' ➜ ' + end + ')</div><br style="clear:both">' + params.data.description.replace('’', '\'');
+                    return params.marker + ' <b>' + params.name + '</b><div class="step_dates"><b>' + duration + '</b> (' + start + ' ➜ ' + end + ')</div><br style="clear:both">'
+                        + (narrow ? '' : params.data.description.replace('’', '\''));
                 }
                 else {
                     let interventionDate = params.data.interventionDate;
@@ -1230,7 +1243,8 @@ class RotationRenderer {
                     else
                         dateString += ' (J' + days + ')';
 
-                    return params.marker + ' <b>' + params.name + '</b> - ' + dateString + '<br>' + params.data.description.replace('’', '\'');;
+                    return params.marker + ' <b>' + params.name + '</b> - ' + dateString
+                        + (narrow ? '' : '<br>' + params.data.description.replace('’', '\''));
                 }
             }
         };
