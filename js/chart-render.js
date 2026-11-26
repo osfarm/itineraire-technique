@@ -150,12 +150,6 @@ class RotationRenderer {
             });
 
             // Event delegation: one listener on the container covers the transcript.
-            self.container.addEventListener('click', function (e) {
-                const item = e.target.closest('.transcript .rotation_item');
-                if (item && self.container.contains(item))
-                    item.classList.toggle('show-all');
-            }, { signal });
-
             self.container.addEventListener('mouseover', function (e) {
                 // An intervention takes precedence over the step that contains it
                 const target = e.target.closest('.transcript .intervention') ?? e.target.closest('.transcript .rotation_item');
@@ -277,8 +271,6 @@ class RotationRenderer {
             }, 1500);
 
             element.scrollIntoView({ block: "nearest" });
-
-            item.closest('.rotation_item')?.classList.add("show-all");
 
             self.highlightItem(params.data.divId);
         });
@@ -925,19 +917,12 @@ class RotationRenderer {
 
         self.data.steps.forEach((item, index) => {
 
-            let visibility = 'invisible';
-            if (item.interventions?.length > 0)
-                visibility = "visible";
-
-            let collapseButton = '<div class="collapse-button ' + visibility + '"><i class="fa fa-chevron-down" aria-hidden="true"></i></div>';
-
             let start = item.startDate.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' });
             let end = item.endDate.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' });
 
             let dates = '<b>' + item.duration + ' mois</b> (' + start + ' ➜ ' + end + ')';
 
             html += '<div class="Step_' + index + ' rotation_item text-start" style="border-color: ' + item.color + '"><div class="step-header">'
-                + collapseButton
                 + '<div class="step_dates">' + dates + '</div>'
                 + '<h4 class="">' + item.name + '<i class="fa fa-pencil step-edit" aria-hidden="true"></i></h4>'
                 + '</div><p class="step_description clearfix">' + self.getHTMLFormatedDescription(item.description) + '</p>'

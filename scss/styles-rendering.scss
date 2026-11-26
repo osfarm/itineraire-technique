@@ -55,42 +55,13 @@ div.mainITKContainer {
                 height          : 20px;
                 float           : right;
             }
-
-            div.collapse-button {
-                border-radius: 50%;
-                width        : 30px;
-                height       : 30px;
-                text-align   : center;
-                padding      : 5px 0px;
-                margin       : 0 5px 3px 0;
-                cursor       : pointer;
-                background   : #dfe6f7;
-                color        : #7a8bad;
-                float        : right;
-                transition   : transform 0.3s ease-in-out;
-            }
         }
 
         .step_description {
             clear: both;
         }
 
-        &.show-all {
-            div.collapse-button {
-                transform: rotate(180deg);
-            }
-
-            div.details {
-                max-height: 10000px;
-                /* Adjust this value as needed */
-            }
-        }
-
         div.details {
-            max-height: 0px;
-            overflow  : hidden;
-            transition: max-height 0.3s ease-in-out;
-
             div.intervention {
                 background-color: #FFFFFF;
                 border-radius   : 5px;
