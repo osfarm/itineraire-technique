@@ -3,66 +3,25 @@ div.mainITKContainer {
     container-name: myparent;
     line-height   : 1rem;
 
-    &.view-horizontal {
-        max-height: 455px;
-    }
-
-    &.view-donut {
-        max-height: none;
-    }
-
-    .left-transcript {
-        display    : none;
-        width      : 50%;
-        font-family: Segoe UI;
+    // The horizontal chart (frise) needs less height than the donut. The height is
+    // set on the chart itself, not on the whole container: the transcript below
+    // the chart must be able to extend the container (#48).
+    &.view-horizontal .charts {
+        height: 455px;
     }
 
     .chart-div {
         width: 100%;
     }
 
+    // The transcript is always displayed below the chart (#50)
     .bottom-transcript {
-        display: none;
+        display    : none;
+        font-family: Segoe UI;
     }
 
-    &.withTranscript {
-        .bottom-transcript {
-            display    : block;
-            font-family: Segoe UI;
-        }
-    }
-
-    @container myparent (min-width: 800px) {
-        &.withTranscript {
-            .left-transcript {
-                display: block;
-            }
-
-            .chart-div {
-                width: 50%;
-            }
-
-            .bottom-transcript {
-                display: none;
-            }
-        }
-    }
-
-    @container myparent (min-width: 1000px) {
-        &.withTranscript {
-            .left-transcript {
-                display: block;
-                width  : 40%;
-            }
-
-            .chart-div {
-                width: 60%;
-            }
-
-            .bottom-transcript {
-                display: none;
-            }
-        }
+    &.withTranscript .bottom-transcript {
+        display: block;
     }
 
     div.rotation_item {

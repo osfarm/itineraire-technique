@@ -51,7 +51,6 @@ class RotationRenderer {
 
         if (!this.container.querySelector('.mainITKContainer')) {
             this.container.insertAdjacentHTML('beforeend', `<div class="row mainITKContainer view-` + this.initialLayout + (this.data.options.show_transcript ? ' withTranscript' : '') + `">
-                <div class="col-auto left-transcript"><div class="transcript"></div></div>
                 <div class="col col-auto chart-div"><div class="charts"></div></div>
                 <div class="col col-12 bottom-transcript"><div class="transcript"></div></div>
             </div>`);
@@ -150,7 +149,7 @@ class RotationRenderer {
                 el.style.display = '';
             });
 
-            // Event delegation: one listener on the container covers both transcripts.
+            // Event delegation: one listener on the container covers the transcript.
             self.container.addEventListener('click', function (e) {
                 const item = e.target.closest('.transcript .rotation_item');
                 if (item && self.container.contains(item))
@@ -266,7 +265,7 @@ class RotationRenderer {
         });
     }
 
-    /** The transcript currently displayed (left or bottom, depending on the layout), or null. */
+    /** The transcript, when it is currently displayed, or null. */
     getVisibleTranscriptDiv() {
         // Same test as jQuery's :visible
         return this.findAll('.transcript').find((el) => el.getClientRects().length > 0) ?? null;
