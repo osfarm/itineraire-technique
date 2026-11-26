@@ -360,7 +360,9 @@ class RotationRenderer {
                 },
                 {
                     name: 'Température (°C)',
-                    max: 100,
+                    // Keep the climate diagram low in the chart, but never clip
+                    // a very rainy month
+                    max: (value) => Math.max(100, value.max),
                     show: false
                 }
             ],
@@ -471,7 +473,9 @@ class RotationRenderer {
             const month = new Date(i).getMonth();
             const temp = this.data.options.climate_data.temperatures[month];
             const precip = this.data.options.climate_data.precipitations[month];
-            data.push([i, precip / 5, precip, temp]);
+            // Ombrothermic scale P = 2T: 2 mm of precipitation are drawn at the
+            // same height as 1 °C, on the temperature axis (#44)
+            data.push([i, precip / 2, precip, temp]);
         }
 
         return {
@@ -480,7 +484,6 @@ class RotationRenderer {
             showSymbol: false,
             tooltip: {
                 formatter: function (params) {
-                    console.log(params);
                     const month = new Date(params.data[0]).getMonth();
                     const monthNames = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
                         "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
