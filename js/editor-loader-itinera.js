@@ -83,19 +83,12 @@ class ItineraLoader extends DefaultLoader {
             if (data.json) {
                 try {
                     const content = data.json;
-                    content.steps.forEach(step => {
-                        let sm = new StepModel(step)
-                        sm.setAsEdited();
-                    });
 
-                    self.tikaeditorInstance.reloadCropsFromJson(content);
+                    self.tikaeditorInstance.loadSystem(content);
                     self.markClean();
 
                     let codeSnippet = `{{Graphique Triple Performance \n| title=${content.title} \n| json=${self.systemID} \n| type=Rotation }}`;
-                    $('#code-snippet').val(codeSnippet).on('focus', function() {
-                        $(this).select();
-                    });
-                    $('#codeSnippetDiv').show();
+                    self.tikaeditorInstance.setEmbedSnippet(codeSnippet);
 
 
                 } catch (e) {

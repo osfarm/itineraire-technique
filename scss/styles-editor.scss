@@ -1,159 +1,421 @@
-$button-color      : green;
-$button-hover-color: rgb(2, 102, 2);
-$button-text-color : white;
-$header-height     : 3rem;
+// Styles of the editor page (editor.html) only: not part of the rendering
+// stylesheet consumed by other projects.
 
-.main-header {
-    background-color: #6fa76f;
-    color           : white;
-    height          : $header-height;
+$green       : #2e6b2e;
+$green-light : #6fa76f;
+$green-pale  : #eef5ee;
+$border      : #dde3dd;
+$text-muted  : #6c757d;
+$topbar-height: 3.25rem;
+$inspector-width: 380px;
 
-    display    : flex;
-    align-items: center;
-
-    .btn.show,
-    .btn:first-child:active,
-    :not(.btn-check)+.btn:active {
-        background-color: #026602;
-    }
+body.tk-editor {
+    height    : 100vh;
+    display   : flex;
+    flex-direction: column;
+    overflow  : hidden;
+    background: #f6f8f6;
 }
 
-.editor-view {
+/* ---------------------------------------------------------------- */
+/* Top bar                                                           */
+/* ---------------------------------------------------------------- */
+
+.tk-topbar {
+    flex       : 0 0 $topbar-height;
+    display    : flex;
+    align-items: center;
+    gap        : 0.75rem;
+    padding    : 0 0.75rem;
+    background : $green;
+    color      : white;
+
+    .tk-title-input {
+        flex         : 1 1 auto;
+        min-width    : 8rem;
+        background   : transparent;
+        border       : 1px solid transparent;
+        border-radius: 0.375rem;
+        color        : white;
+        font-size    : 1.15rem;
+        font-weight  : 600;
+        padding      : 0.2rem 0.5rem;
+
+        &:hover { border-color: rgba(255, 255, 255, 0.35); }
+
+        &:focus {
+            outline     : none;
+            background  : rgba(255, 255, 255, 0.12);
+            border-color: rgba(255, 255, 255, 0.7);
+        }
+    }
+
+    .tk-topbar-group {
+        display    : flex;
+        align-items: center;
+        gap        : 0.4rem;
+        white-space: nowrap;
+
+        > div { display: flex; align-items: center; gap: 0.4rem; }
+    }
+
+    // Loader buttons (built by the loaders with these classes) and our own
+    .btn.primary-button,
+    .btn.tk-topbar-btn {
+        --bs-btn-padding-y: 0.25rem;
+        --bs-btn-padding-x: 0.6rem;
+        --bs-btn-font-size: 0.875rem;
+        color           : white;
+        background-color: rgba(255, 255, 255, 0.08);
+        border          : 1px solid rgba(255, 255, 255, 0.45);
+
+        &:hover, &.show, &:active {
+            background-color: rgba(255, 255, 255, 0.22);
+            color           : white;
+        }
+
+        &:disabled {
+            color  : rgba(255, 255, 255, 0.5);
+            opacity: 1;
+        }
+    }
+
+    .btn-group > .btn.primary-button { margin: 0; }
+    .me-2 { margin-right: 0 !important; }
+}
+
+/* ---------------------------------------------------------------- */
+/* Main layout: chart (canvas) + side panel (inspector)              */
+/* ---------------------------------------------------------------- */
+
+.tk-main {
+    flex     : 1 1 auto;
+    display  : flex;
+    min-height: 0;
+}
+
+.tk-canvas {
+    flex      : 1 1 auto;
+    min-width : 0;
     overflow-y: auto;
-
-    //scrollbar only for the editor
-    height: calc(100vh - #{$header-height + 1rem});
+    padding   : 1rem;
+    display   : flex;
+    flex-direction: column;
+    gap       : 0.75rem;
 }
 
-// Add a button in the rotation to edit right from the transcript
-.rotation_item {
-    .step-edit {
-        color         : #878787;
-        cursor        : pointer;
-        display       : none;
-        margin-left   : 10px;
-        font-size     : 70%;
-        vertical-align: super;
+.tk-chart {
+    background   : white;
+    border       : 1px solid $border;
+    border-radius: 0.75rem;
+    padding      : 0.75rem 0.5rem 0;
+
+    .mainITKContainer { margin: 0; }
+}
+
+.tk-canvas-foot {
+    display       : flex;
+    flex-direction: column;
+    gap           : 0.5rem;
+}
+
+.tk-hint {
+    display  : flex;
+    flex-wrap: wrap;
+    gap      : 0.35rem 1.25rem;
+    font-size: 0.8rem;
+    color    : $text-muted;
+
+    i { color: $green-light; margin-right: 0.2rem; }
+
+    kbd {
+        background: #e9ecef;
+        color     : #333;
+        font-size : 0.7rem;
+        padding   : 0.05rem 0.3rem;
+    }
+}
+
+.tk-notice {
+    align-self   : flex-start;
+    background   : #343a40;
+    color        : white;
+    border-radius: 0.5rem;
+    padding      : 0.35rem 0.4rem 0.35rem 0.8rem;
+    font-size    : 0.875rem;
+
+    .btn-link {
+        color          : #9fe09f;
+        font-weight    : 600;
+        text-decoration: none;
+        padding        : 0 0.4rem;
+    }
+}
+
+.tk-empty {
+    margin       : auto;
+    max-width    : 36rem;
+    text-align   : center;
+    padding      : 2.5rem 2rem;
+    background   : white;
+    border       : 2px dashed $border;
+    border-radius: 1rem;
+
+    h2 { font-size: 1.4rem; color: $green; }
+    p { color: $text-muted; }
+
+    .tk-empty-actions {
+        display        : flex;
+        flex-wrap      : wrap;
+        justify-content: center;
+        gap            : 0.5rem;
+    }
+}
+
+/* ---------------------------------------------------------------- */
+/* Inspector                                                          */
+/* ---------------------------------------------------------------- */
+
+.tk-inspector {
+    flex       : 0 0 $inspector-width;
+    overflow-y : auto;
+    background : white;
+    border-left: 1px solid $border;
+    padding    : 1rem 1.1rem 2rem;
+
+    .form-label {
+        font-size    : 0.8rem;
+        font-weight  : 600;
+        color        : #495057;
+        margin-bottom: 0.2rem;
     }
 
-    &:hover .step-edit {
-        display: inline !important;
-    }
+    .form-check-label { font-size: 0.9rem; }
 }
 
-.welcome-view {
-    background-color: #6fa76f;
-    color           : white;
-    padding         : 1rem;
-    margin-top      : 1rem;
-    border-radius   : 1rem;
-
-    #cropsContainer {
-        color: green;
-    }
-}
-
-.card-white {
-    background-color: white;
-    padding         : 1rem;
-    border-radius   : 1rem;
-}
-
-.card-holder {
-    background-color: whitesmoke;
-    padding         : 1rem;
-    border-radius   : 1rem;
-    margin          : auto
-}
-
-@keyframes step-highlight {
-    0%   { box-shadow: 0 0 0 3px #ffc107; }
-    80%  { box-shadow: 0 0 0 3px #ffc107; }
-    100% { box-shadow: 0 0 0 0px transparent; }
-}
-
-.editable-row {
-    background-color: #f7f7f7;
-    min-height      : 3rem;
-
+.tk-panel-head {
     display    : flex;
     align-items: center;
+    gap        : 0.5rem;
+    margin     : 0.25rem 0 0.75rem;
 
-    border-radius: 0.5rem;
-
-    .edit-buttons {
-        visibility: hidden;
+    h2 {
+        flex         : 1 1 auto;
+        font-size    : 1.25rem;
+        margin       : 0;
+        overflow     : hidden;
+        text-overflow: ellipsis;
+        white-space  : nowrap;
     }
 
-    &:hover>.edit-buttons {
-        visibility: visible;
+    .tk-kind {
+        font-size     : 0.7rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color         : $text-muted;
+        background    : #f1f3f5;
+        border-radius : 1rem;
+        padding       : 0.1rem 0.5rem;
+    }
+}
+
+.tk-crumbs {
+    display    : flex;
+    align-items: center;
+    gap        : 0.35rem;
+    font-size  : 0.85rem;
+
+    a {
+        color          : $green;
+        text-decoration: none;
+        display        : inline-flex;
+        align-items    : center;
+        gap            : 0.3rem;
+        max-width      : 14rem;
+        overflow       : hidden;
+        white-space    : nowrap;
+
+        &:hover { text-decoration: underline; }
     }
 
-    &.step-shifted {
-        animation: step-highlight 1.4s ease-out forwards;
+    .tk-crumb-sep { color: $text-muted; }
+}
 
-        .edit-buttons {
-            visibility: visible;
+.tk-help {
+    font-size: 0.85rem;
+    color    : $text-muted;
+}
+
+.tk-section {
+    border-top: 1px solid $border;
+    padding   : 0.75rem 0;
+
+    > summary, > h3 {
+        font-size    : 0.95rem;
+        font-weight  : 600;
+        margin-bottom: 0.5rem;
+        color        : $green;
+    }
+
+    > summary { cursor: pointer; }
+    &:not([open]) > summary { margin-bottom: 0; }
+}
+
+.tk-interventions { margin-top: 1rem; }
+
+.tk-lane {
+    margin-bottom: 0.75rem;
+
+    .tk-lane-head {
+        display        : flex;
+        justify-content: space-between;
+        align-items    : center;
+        font-size      : 0.8rem;
+        font-weight    : 600;
+        color          : #495057;
+
+        .btn-link {
+            color          : $green;
+            text-decoration: none;
+            font-size      : 0.8rem;
+            padding        : 0.1rem 0.25rem;
         }
     }
 }
 
-.intervention-row {
-    background: #e0e0e0;
+.tk-list {
+    list-style: none;
+    padding   : 0;
+    margin    : 0 0 0.5rem;
+
+    li + li { margin-top: 0.25rem; }
 }
 
-.primary-button {
-    color           : $button-text-color;
-    background-color: $button-color;
-    border          : $button-color;
+.tk-list-item {
+    width        : 100%;
+    display      : flex;
+    align-items  : center;
+    gap          : 0.6rem;
+    text-align   : left;
+    background   : #f8f9fa;
+    border       : 1px solid transparent;
+    border-radius: 0.5rem;
+    padding      : 0.4rem 0.6rem;
 
     &:hover {
-        background-color: $button-hover-color;
+        background  : $green-pale;
+        border-color: #cfe3cf;
+    }
+
+    .tk-item-main {
+        flex     : 1 1 auto;
+        min-width: 0;
+        display  : flex;
+        flex-direction: column;
+
+        small { color: $text-muted; font-size: 0.75rem; }
+    }
+
+    .tk-item-title {
+        font-size    : 0.9rem;
+        font-weight  : 600;
+        overflow     : hidden;
+        text-overflow: ellipsis;
+        white-space  : nowrap;
+    }
+
+    .tk-item-date {
+        flex      : 0 0 3.6rem;
+        font-size : 0.75rem;
+        color     : $text-muted;
+    }
+
+    .tk-item-meta {
+        font-size  : 0.75rem;
+        color      : $text-muted;
+        white-space: nowrap;
     }
 }
 
-.close-step-times {
-    background: none;
-    border    : none;
-    color     : #878787;
-    font-size : 120%;
+.tk-empty-note {
+    font-size : 0.8rem;
+    color     : $text-muted;
+    font-style: italic;
+    padding   : 0.25rem 0.1rem;
+}
 
-    &:hover {
-        color: #494949;
+.tk-swatch {
+    flex         : 0 0 auto;
+    display      : inline-block;
+    width        : 0.8rem;
+    height       : 0.8rem;
+    border-radius: 0.2rem;
+    border       : 1px solid rgba(0, 0, 0, 0.15);
+
+    &.tk-swatch-lg {
+        width : 1.2rem;
+        height: 1.2rem;
     }
 }
 
-#cropsContainer{
-    .drag-handle {
-        color         : #CCC;
-        font-weight   : normal;
-        font-size     : 86%;
-        margin-right  : 10px;
-        vertical-align: middle;
-        cursor        : grab;
-    }
-
-    div.col {
-        cursor: pointer;
-    }
+.tk-duration {
+    font-size: 0.8rem;
+    color    : $text-muted;
 }
 
-.form-control {
-    &.text-right {
-        text-align: right;
-    }
+.tk-api-comment {
+    font-size : 0.75rem;
+    color     : $text-muted;
+    min-height: 0.5rem;
+    margin-bottom: 0.5rem;
 }
 
-.modal {
-    .form-label {
-        font-weight: 600;
-    }
+.tk-actions {
+    display  : flex;
+    flex-wrap: wrap;
+    gap      : 0.35rem;
 }
 
-#code-snippet {
-    font-family     : monospace;
-    font-size       : 13px;
-    text-align      : left;
-    border          : 1px inset;
-    background-color: #f1f1f1;
+.tk-mono {
+    font-family: monospace;
+    font-size  : 0.8rem;
+}
+
+.btn-check:checked + .btn-outline-success {
+    background-color: $green;
+    border-color    : $green;
+}
+
+.form-check-input:checked {
+    background-color: $green;
+    border-color    : $green;
+}
+
+/* ---------------------------------------------------------------- */
+/* Narrow screens: the panel goes below the chart                    */
+/* ---------------------------------------------------------------- */
+
+@media (max-width: 991.98px) {
+    body.tk-editor {
+        height  : auto;
+        overflow: auto;
+    }
+
+    .tk-topbar {
+        flex-wrap: wrap;
+        height   : auto;
+        padding  : 0.5rem 0.75rem;
+
+        .tk-title-input { order: 10; flex-basis: 100%; }
+    }
+
+    .tk-main { flex-direction: column; }
+
+    .tk-canvas { overflow: visible; }
+
+    .tk-inspector {
+        flex       : 0 0 auto;
+        border-left: none;
+        border-top : 1px solid $border;
+    }
 }

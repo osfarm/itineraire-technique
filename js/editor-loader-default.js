@@ -15,14 +15,13 @@ class DefaultLoader {
             }
         });
 
-        // Mark dirty on any data mutation
-        if (tikaeditorInstance) {
-            const originalRefresh = tikaeditorInstance.refreshAllTables.bind(tikaeditorInstance);
-            tikaeditorInstance.refreshAllTables = function() {
-                self.hasUnsavedChanges = true;
-                return originalRefresh();
-            };
-        }
+    }
+
+    /**
+     * Called by the editor after every change of the data
+     */
+    markDirty() {
+        this.hasUnsavedChanges = true;
     }
 
     /**
@@ -162,12 +161,7 @@ class DefaultLoader {
                 return response.json();
             })
             .then(data => {
-                console.log("Données JSON :", data);
-                data.steps.forEach(step => {
-                    let sm = new StepModel(step);
-                    sm.setAsEdited();
-                });
-                self.tikaeditorInstance.reloadCropsFromJson(data);
+                self.tikaeditorInstance.loadSystem(data);
             })
             .catch(error => {
                 console.error("Impossible de charger le JSON :", error);
@@ -180,29 +174,8 @@ class DefaultLoader {
     wipe() {
         const self = this;
 
-        const DEFAULT_TITLE = "Nouvel itinéraire technique";
         this.showConfirmationModal(() => {
-            let crops = {
-                "title": DEFAULT_TITLE,
-                "options": {
-                    "view": "horizontal",
-                    "show_transcript": true,
-                    "title_top_interventions": "Contrôle adventices",
-                    "title_bottom_interventions": "Autres interventions",
-                    "title_steps": "Étapes de la rotation dans la parcelle",
-                },
-                "address": {
-                    "raw": "",
-                    "town": "",
-                    "region": "",
-                    "country": "France",
-                    "department": "",
-                    "gpsLocation": null
-                },
-                "steps": []
-            };
-
-            self.tikaeditorInstance.reloadCropsFromJson(crops);
+            self.tikaeditorInstance.loadSystem(TikaModel.defaultSystem(), false);
             self.markClean();
         });
     }
@@ -223,11 +196,10 @@ class DefaultLoader {
                 reader.onload = () => {
                     try {
                         const jsonData = JSON.parse(reader.result);
-                        jsonData.steps.forEach(step => {
-                            let sm = new StepModel(step);
-                            sm.setAsEdited();
-                        });
-                        self.tikaeditorInstance.reloadCropsFromJson(jsonData);
+                        if (!jsonData || typeof jsonData !== 'object' || !Array.isArray(jsonData.steps))
+                            throw new Error("Ce fichier ne contient pas d'itinéraire technique (liste « steps » absente).");
+                        self.tikaeditorInstance.loadSystem(jsonData);
+                        self.markClean();
                     } catch (error) {
                         console.error("Error parsing JSON file:", error);
                         this.showJsonErrorModal(error.message);

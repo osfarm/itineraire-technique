@@ -16,8 +16,13 @@ class RotationRenderer {
     /**
      * @param {string|HTMLElement} target id of the container element, or the element itself
      * @param {object|object[]} rotationData the itinerary (see test/test.json)
+     * @param {object} [editOptions] when given, the chart is drawn for the editor:
+     *   always as a frise, without transcript, with clickable items. Keys:
+     *   - selectedId: id of the step or intervention to outline
+     *   - onSelect({kind: 'step'|'intervention'|'title'|'lane', stepId, interventionId, lane})
+     *   - onBackgroundClick({date, lane: 'intervention_top'|'step'|'intervention_bottom'})
      */
-    constructor(target, rotationData) {
+    constructor(target, rotationData, editOptions = null) {
         this.barHeight = 100;
 
         this.currentFocusIndex = null;
@@ -40,7 +45,12 @@ class RotationRenderer {
             this.chartOptions = rotationData.options;
         }
 
-        this.initialLayout = this.chartOptions.view ?? 'horizontal';
+        this.editMode = editOptions;
+
+        // The editor always works on the frise (clicking on a donut makes no sense)
+        this.initialLayout = this.editMode ? 'horizontal' : (this.chartOptions.view ?? 'horizontal');
+        if (this.initialLayout !== 'horizontal')
+            this.initialLayout = 'donut';
 
         this.data = rotationData;
 
@@ -50,7 +60,7 @@ class RotationRenderer {
         this.container.style.width = '100%';
 
         if (!this.container.querySelector('.mainITKContainer')) {
-            this.container.insertAdjacentHTML('beforeend', `<div class="row mainITKContainer view-` + this.initialLayout + (this.data.options.show_transcript ? ' withTranscript' : '') + `">
+            this.container.insertAdjacentHTML('beforeend', `<div class="row mainITKContainer view-` + this.initialLayout + (this.data.options.show_transcript && !this.editMode ? ' withTranscript' : '') + (this.editMode ? ' editMode' : '') + `">
                 <div class="col col-auto chart-div"><div class="charts"></div></div>
                 <div class="col col-12 bottom-transcript"><div class="transcript"></div></div>
             </div>`);
@@ -142,7 +152,7 @@ class RotationRenderer {
         self.renderChart();
 
         const transcripts = self.findAll('.transcript');
-        if (self.data.options.show_transcript) {
+        if (self.data.options.show_transcript && !self.editMode) {
             var html = this.buildHTML();
             transcripts.forEach((el) => {
                 el.innerHTML = html;
@@ -210,6 +220,29 @@ class RotationRenderer {
         this.chart.resize();
     }
 
+    /**
+     * Redraw the chart with new data (editor), keeping the current zoom.
+     */
+    update(rotationData, editOptions = null) {
+        let zoom = null;
+        if (this.chart && !this.chart.isDisposed()) {
+            const dz = this.chart.getOption()?.dataZoom?.[0];
+            if (dz && (dz.start > 0 || dz.end < 100))
+                zoom = { start: dz.start, end: dz.end };
+        }
+
+        this.fixRotationData(rotationData);
+        this.data = rotationData;
+        this.chartOptions = rotationData.options;
+        if (editOptions)
+            this.editMode = Object.assign(this.editMode ?? {}, editOptions);
+
+        this.renderChart();
+
+        if (zoom)
+            this.chart.dispatchAction({ type: 'dataZoom', start: zoom.start, end: zoom.end });
+    }
+
     getElementID(element) {
         return Array.from(element.classList).find(item => item.match(/Intervention_[0-9]+_[0-9]+|Step_[0-9]+/));
     }
@@ -250,10 +283,15 @@ class RotationRenderer {
                 self.chartIndex.set(item.divId, index);
         });
 
+        if (self.editMode) {
+            self.setupEditEvents();
+            return;
+        }
+
         // Add a click event on the chart to scroll to the corresponding item in the transcript
         self.chart.off('click');
         self.chart.on('click', function (params) {
-            if (!params.data.divId)
+            if (!params.data?.divId)
                 return;
 
             const transcript = self.getVisibleTranscriptDiv();
@@ -274,6 +312,80 @@ class RotationRenderer {
 
             self.highlightItem(params.data.divId);
         });
+    }
+
+    /**
+     * Editor: clicks on an item select it, clicks on an empty part of the
+     * frise report the date and the lane (to create something there).
+     */
+    setupEditEvents() {
+        const self = this;
+        const lanes = ['intervention_bottom', 'step', 'intervention_top'];
+        let itemClicked = false;
+
+        self.chart.off('click');
+        self.chart.on('click', function (params) {
+            const onSelect = self.editMode.onSelect;
+            if (!onSelect)
+                return;
+
+            if (params.componentType === 'series' && params.data?.stepId) {
+                itemClicked = true;
+                onSelect({
+                    kind: params.data.interventionId ? 'intervention' : 'step',
+                    stepId: params.data.stepId,
+                    interventionId: params.data.interventionId ?? null
+                });
+            }
+            else if (params.componentType === 'title') {
+                itemClicked = true;
+                onSelect({ kind: 'title' });
+            }
+            else if (params.componentType === 'yAxis') {
+                itemClicked = true;
+                const index = self.getCategoriesLabels().indexOf(params.value);
+                onSelect({ kind: 'lane', lane: lanes[index] ?? null });
+            }
+        });
+
+        const zr = self.chart.getZr();
+        const gridPoint = function (e) {
+            const point = [e.offsetX, e.offsetY];
+            if (!self.chart.containPixel({ gridIndex: 0 }, point))
+                return null;
+            const x = self.chart.convertFromPixel({ xAxisIndex: 0 }, point[0]);
+            const y = self.chart.convertFromPixel({ yAxisIndex: 0 }, point[1]);
+            const lane = lanes[Math.min(2, Math.max(0, Math.round(y)))];
+            return { date: new Date(x), lane };
+        };
+
+        // Only remove our own handlers: ECharts has its own on the same events
+        if (self.editZrHandlers) {
+            zr.off('click', self.editZrHandlers.click);
+            zr.off('mousemove', self.editZrHandlers.mousemove);
+        }
+
+        const onClick = function (e) {
+            // The ECharts item click (if any) is handled first, in the same event
+            setTimeout(() => {
+                const wasItem = itemClicked;
+                itemClicked = false;
+                if (wasItem || !self.editMode.onBackgroundClick)
+                    return;
+                const at = gridPoint(e);
+                if (at && !isNaN(at.date))
+                    self.editMode.onBackgroundClick(at);
+            }, 0);
+        };
+
+        const onMouseMove = function (e) {
+            if (!e.target && gridPoint(e))
+                zr.setCursorStyle('copy');
+        };
+
+        self.editZrHandlers = { click: onClick, mousemove: onMouseMove };
+        zr.on('click', onClick);
+        zr.on('mousemove', onMouseMove);
     }
 
     /** The transcript, when it is currently displayed, or null. */
@@ -342,6 +454,18 @@ class RotationRenderer {
                 axisTick: { show: true },
                 axisLine: { show: true },
                 splitLine: { show: true },
+                // Editor: a vertical line follows the mouse with its date,
+                // to show where a click on an empty area creates something
+                axisPointer: self.editMode ? {
+                    show: true,
+                    snap: false,
+                    triggerTooltip: false,
+                    lineStyle: { color: '#6fa76f', type: 'dashed' },
+                    label: {
+                        backgroundColor: '#2e6b2e',
+                        formatter: (params) => new Date(params.value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })
+                    }
+                } : undefined,
                 axisLabel: {
                     formatter: {
                         year: '{yyyy}',
@@ -354,6 +478,7 @@ class RotationRenderer {
             yAxis: [
                 {
                     data: categories,
+                    triggerEvent: !!self.editMode,
                     axisLabel: {
                         width: 100,
                         // On a narrow (mobile) display, give the space of the
@@ -543,6 +668,8 @@ class RotationRenderer {
             data.push({
                 name: item.name,
                 divId: 'Step_' + index,
+                stepId: item.id,
+                selected: !!self.editMode && self.editMode.selectedId != null && self.editMode.selectedId === item.id,
                 type: 'rotation_item',
                 startDate: new Date(item.startDate.valueOf()), // Date de début
                 endDate: new Date(item.endDate.valueOf()), // Date de fin
@@ -576,6 +703,9 @@ class RotationRenderer {
                             intervention.type == 'intervention_top' ? 'intervention_top' : 'intervention_bottom' // Type
                         ],
                         divId: 'Intervention_' + index + '_' + interventionIndex,
+                        stepId: item.id,
+                        interventionId: intervention.id,
+                        selected: !!self.editMode && self.editMode.selectedId != null && self.editMode.selectedId === intervention.id,
                         interventionDate: new Date(item.startDate.valueOf() + intervention.day * 86400000),
                         interventionDays: intervention.day,
                         itemStyle: {
@@ -664,6 +794,7 @@ class RotationRenderer {
                 let y = start[1];
 
                 const color = api.visual('color');
+                const selected = data[params.dataIndex]?.selected === true;
 
                 if (params.context.rendered == undefined) {
                     // Start of a new rendering round
@@ -741,7 +872,12 @@ class RotationRenderer {
                             shape: {
                                 points: points
                             },
-                            style: {
+                            style: selected ? {
+                                fill: color,
+                                opacity: 0.85,
+                                stroke: '#1d3b1d',
+                                lineWidth: 3,
+                            } : {
                                 fill: color,
                                 opacity: 0.5,
                             },
@@ -855,7 +991,8 @@ class RotationRenderer {
                         },
                         style: {
                             fill: color,
-                            stroke: color,
+                            stroke: selected ? '#1d3b1d' : color,
+                            lineWidth: selected ? 3 : 1,
                         },
                         emphasis: {
                             style: {
@@ -930,7 +1067,7 @@ class RotationRenderer {
 
             html += '<div class="Step_' + index + ' rotation_item text-start" style="border-color: ' + item.color + '"><div class="step-header">'
                 + '<div class="step_dates">' + dates + '</div>'
-                + '<h4 class="">' + item.name + '<i class="fa fa-pencil step-edit" aria-hidden="true"></i></h4>'
+                + '<h4 class="">' + item.name + '</h4>'
                 + '</div><p class="step_description clearfix">' + self.getHTMLFormatedDescription(item.description) + '</p>'
                 + '<div class="details">';
 
@@ -1176,8 +1313,13 @@ class RotationRenderer {
 
         option.title = {
             text: self.data.title,
-            left: 'center'
+            left: 'center',
+            triggerEvent: !!self.editMode
         };
+
+        // Editor: the chart is redrawn on every change, animating it is distracting
+        if (self.editMode)
+            option.animation = false;
 
         if (Array.isArray(self.data) && self.hasTimeline) {
             option.timeline = {
@@ -1208,7 +1350,7 @@ class RotationRenderer {
 
         option.tooltip = {
             transitionDuration: 0,
-            hideDelay: 1000,
+            hideDelay: self.editMode ? 100 : 1000,
             extraCssText: "text-wrap: wrap;",
             confine: narrow,
             position: function (pos, params, el, elRect, size) {
@@ -1300,6 +1442,13 @@ class RotationRenderer {
 
         // On a narrow (mobile) display, only keep the transcription button so the
         // tools don't crowd the chart, but the transcript can still be toggled (#49).
+        // Editor: no transcript and always a frise
+        if (self.editMode) {
+            ['myToolShowTranscription', 'myToolShowAsDonut', 'myToolShowAsFrise'].forEach((name) => {
+                option.toolbox.feature[name].show = false;
+            });
+        }
+
         if (self.isNarrowViewport()) {
             Object.entries(option.toolbox.feature).forEach(([name, feature]) => {
                 if (name !== 'myToolShowTranscription')

@@ -34,15 +34,16 @@ Bump the `version` in `package.json` as part of any PR that should ship a new np
 
 ## Entry points
 
-- `editor.html` — the itinerary builder UI (forms, drag-and-drop step reordering, import/export).
+- `editor.html` — the itinerary builder UI: the frise is the editing surface (click to edit, click an
+  empty area to create), with a side panel for the selected item, undo/redo, import/export.
 - `visualisateur.html` — minimal demo that just renders a JSON file with `RotationRenderer`.
 - `index.html` — richer demo/landing page combining rendering with extra chrome.
 - `rendu_statique_1.html`, `visualisateur_avant-apres.html` — additional static demo variants.
 
 Local script include order matters and mirrors the dependency graph below (see `editor.html`):
-`intervention.js` → `step-model.js` → `chart-render.js` → `editor-interventions.js` →
-`editor-loader-default.js` → `editor-loader-wiki.js` → `editor-loader-itinera.js` → `editor-main.js`.
-External deps (Echarts, JQuery, Underscore, Bootstrap, jQuery UI for sortable) are pulled from CDN in the
+`chart-render.js` → `editor-model.js` → `editor-inspector.js` → `editor-loader-default.js` →
+`editor-loader-wiki.js` → `editor-loader-itinera.js` → `editor-app.js`.
+External deps (Echarts, Bootstrap, and jQuery for the Wiki/Itinera loaders only) are pulled from CDN in the
 HTML `<head>`, not from `node_modules` — this repo's own `js`/`css` files are the npm package payload
 consumed by *other* projects (see the "Utilisation dans un autre contexte" section of `README.md` for the
 npm consumer-side integration snippet).
@@ -63,15 +64,22 @@ This same class also renders the textual step/intervention list ("transcript") a
 wires up click-to-highlight between the chart and that list. There's no separate view layer — chart
 option-building, DOM/HTML string building, and event wiring are all methods on `RotationRenderer`.
 
-### Data model (`js/step-model.js`, `js/intervention.js`)
+A third constructor argument, `editOptions`, puts the renderer in **edit mode** (used only by the editor):
+always a frise, no transcript, no animation, the item whose id is `editOptions.selectedId` is outlined,
+clicks call `editOptions.onSelect({kind, stepId, interventionId, lane})` and clicks on an empty part of the
+grid call `editOptions.onBackgroundClick({date, lane})`. `update(system, editOptions)` redraws while
+keeping the zoom. Chart data items carry `stepId`/`interventionId` for this. Never call `zr.off(event)`
+without a handler: it removes ECharts' own zrender handlers too (item clicks silently stop working).
 
-`StepModel` wraps a single step (crop) plain object, filling in defaults (id via `crypto.randomUUID()`,
-color, dates, `useDefaultColor`/`useDefaultStartDate`/`useDefaultEndDate` flags) and providing mutation
-helpers (`setDurationInDays`, `addIntervention`, `updateFromForm` which reads directly from the editor's
-`#cropForm` DOM inputs). `Intervention` is a tiny constructor for one intervention entry
-(`{id, day, name, type, description}`). Both classes mutate/wrap plain objects rather than being separate
-from the JSON — `step.getStep()` returns the same object that gets serialized to JSON on export, so
-editing via `StepModel`/`Intervention` methods *is* editing the exported data.
+### Data model (`js/editor-model.js`)
+
+`TikaModel` is a set of DOM-free helpers working directly on the plain JSON object (there are no wrapper
+classes: editing the object *is* editing the exported data). `normalizeSystem(system, imported)` fills in
+defaults (ids via `crypto.randomUUID()`, Date objects, numeric `day`, sorted steps/interventions, the
+`useDefaultColor`/`useDefaultStartDate`/`useDefaultEndDate` flags — forced to false for `imported` data
+so the crop API never overrides them) and migrates legacy fields. The rest are mutation helpers
+(`createStep`, `createIntervention`, `duplicateStep`, `shiftStepYears`, `stepAt`, `dayFromDate`…).
+Dates are handled as UTC midnights, like the stored `"…T00:00:00.000Z"` values.
 
 The overall JSON schema consumed by both the renderer and the editor:
 ```
@@ -107,32 +115,38 @@ The overall JSON schema consumed by both the renderer and the editor:
 disagree. `address` is populated wholesale from the `itk-info` geocoding API response (see below) rather
 than edited field-by-field; only `address.raw` and `address.gpsLocation` can be hand-edited in the editor
 UI. Files exported before this struct existed may instead have `region`/`address`/`latitude`/`longitude`
-directly under `options` — `TikaEditor.migrateLegacyAddress()` (`js/editor-main.js`) converts those into
+directly under `options` — `migrateLegacyAddress()` in `js/editor-model.js` converts those into
 the new `address` struct the first time such a file is loaded.
 
-### Editor (`js/editor-main.js`, `js/editor-interventions.js`, `js/editor-loader-*.js`)
+### Editor (`js/editor-app.js`, `js/editor-inspector.js`, `js/editor-loader-*.js`)
 
-`TikaEditor` (`js/editor-main.js`) owns the in-memory `system` object, the currently-selected step, DOM
-event wiring (crop form, drag-and-drop reordering via jQuery UI `sortable`, params modal), and delegates
-the top/bottom intervention tables to `InterventionTable` (`js/editor-interventions.js`).
+`TikaEditor` (`js/editor-app.js`) owns the in-memory `system` object, the selection
+(`{kind: 'root'|'step'|'intervention', stepId, interventionId}`), the undo/redo history (JSON snapshots,
+see `commit()`/`changed()`), the edit-mode `RotationRenderer`, keyboard shortcuts (Échap, Suppr,
+Ctrl+Z/Y), the preview modal and the two `itk-info.tripleperformance.fr` calls: `/api/culture`
+(`lookupCropInfo`, fills color/dates of a new step from its name, using `system.address.region` as locale
+hint) and `/api/location` (`searchLocation`, geocodes `system.address` and gets climate normals).
+Every data change must go through `editor.changed({typing, structural})`: it redraws the chart, records
+the history step and flags unsaved changes on the loader.
 
-Persistence/integration is pluggable via an "editor loader" chosen at DOM-ready time based on
-`window.location`, not build-time config (`TikaEditor.setupDomReady` in `js/editor-main.js`):
+`TikaInspector` (`js/editor-inspector.js`) is the side panel: it rebuilds its HTML on selection or
+structural changes (root view = step list, display settings, plot/climate, embed code; step view;
+intervention view) and handles fields through `data-field`/`data-action` attributes with event
+delegation. While the user types it only updates the data and the derived bits, never re-renders the
+panel (the focus would be lost).
+
+Persistence/integration is pluggable via an "editor loader" chosen at startup based on
+`window.location`, not build-time config (`TikaEditor.setupLoader`):
 - host contains `itinera` and URL has an `itinera` query param → `ItineraLoader` (saves back into Itinera).
 - host is `tripleperformance.ag`/`.fr` → `WikiLoader` (saves back into the Triple Performance MediaWiki).
 - anything else (local/standalone use) → `DefaultLoader` (JSON file import/export only).
 
-All three share `DefaultLoader` (`js/editor-loader-default.js`) as their base for the common toolbar
-buttons, JSON file import/export, the wipe/confirmation modals, and unsaved-changes tracking (it wraps
-`tikaeditorInstance.refreshAllTables` to flip a dirty flag and warns on `beforeunload`). `WikiLoader` and
-`ItineraLoader` override `setupButtons()` to swap in their own save-to-backend buttons and implement
-loading/saving against their respective remote systems. When adding a new host integration, subclass
-`DefaultLoader` rather than branching inside `TikaEditor`.
-
-The params modal (`setupParamsModal` in `js/editor-main.js`) also calls two external `itk-info.tripleperformance.fr`
-endpoints: `/api/location` geocodes the free-text address into `system.address` (town/region/department/
-country/gpsLocation) and climate normals, and `/api/culture` (called from `getChatGPTInfoFromCropName`)
-looks up crop defaults (color, sowing date) using `system.address.region` as the locale hint.
+All three share `DefaultLoader` (`js/editor-loader-default.js`) as their base for the toolbar buttons
+(inserted in `#toolbar-buttons-container`), JSON file import/export, the wipe/confirmation modals and
+unsaved-changes tracking (`markDirty()` called by the editor, `markClean()` after a save, warning on
+`beforeunload`). Loaders talk to the editor through `loadSystem(json)`, `system` and
+`setEmbedSnippet(code)`. When adding a new host integration, subclass `DefaultLoader` rather than
+branching inside `TikaEditor`.
 
 ### Styling
 
