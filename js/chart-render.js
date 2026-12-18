@@ -277,10 +277,14 @@ class RotationRenderer {
 
         // console.log(option);
 
+        // Several series can hold steps (the donut has a ring for the secondary crops)
+        self.chartIndex = new Map();
         let options = this.chart.getOption();
-        options.series[0].data.forEach((item, index) => {
-            if (item.divId != undefined)
-                self.chartIndex.set(item.divId, index);
+        options.series.forEach((serie, seriesIndex) => {
+            (serie.data ?? []).forEach((item, dataIndex) => {
+                if (item?.divId)
+                    self.chartIndex.set(item.divId, { seriesIndex, dataIndex });
+            });
         });
 
         if (self.editMode) {
@@ -401,12 +405,12 @@ class RotationRenderer {
         if (index === undefined)
             return;
 
-        if (self.currentFocusIndex !== null && self.currentFocusIndex != index) {
-            self.chart.dispatchAction({ type: 'downplay', dataIndex: self.currentFocusIndex });
+        if (self.currentFocusIndex !== null && self.currentFocusIndex !== index) {
+            self.chart.dispatchAction({ type: 'downplay', ...self.currentFocusIndex });
         }
 
         self.currentFocusIndex = index;
-        self.chart.dispatchAction({ type: 'highlight', dataIndex: index });
+        self.chart.dispatchAction({ type: 'highlight', ...index });
 
         // Only inside this renderer: several renderers can share the page
         self.findAll('.rotation_item.highlighted, .intervention.highlighted').forEach((el) => el.classList.remove('highlighted'));
@@ -1121,13 +1125,29 @@ class RotationRenderer {
     getDonutSeries(steps) {
         let series = [];
         let self = this;
+        const DAY = 1000 * 60 * 60 * 24;
+
+        const validSteps = (steps ?? [])
+            .map((item, index) => ({ item, index }))
+            .filter(({ item }) => item.startDate instanceof Date && item.endDate instanceof Date
+                && !isNaN(item.startDate.getTime()) && !isNaN(item.endDate.getTime())
+                && item.endDate > item.startDate);
+
+        const hasSecondaryCrops = validSteps.some(({ item }) => item.secondary_crop);
+
+        // Rings, from the outside to the inside. The secondary crops get a thin
+        // ring of their own (like their thin lane under the frise), so that
+        // they no longer push the main crops along the circle.
+        const radius = hasSecondaryCrops
+            ? { crops: ['72%', '100%'], secondary: ['63%', '71%'], months: ['53%', '63%'], years: ['40%', '53%'] }
+            : { crops: ['70%', '100%'], months: ['60%', '70%'], years: ['45%', '60%'] };
 
         // Build the crop ring
         let crops = {
             name: 'Rotation',
             type: 'pie',
             top: '40',
-            radius: ['70%', '100%'],
+            radius: radius.crops,
             labelLine: {
                 length: 30
             },
@@ -1138,65 +1158,122 @@ class RotationRenderer {
             data: []
         };
 
-        let lastDayOfPreviousStep = null;
+        // Safety check: nothing to draw a calendar for
+        if (validSteps.length === 0) {
+            series.push(crops);
+            return series;
+        }
 
-        steps.forEach((item, index) => {
+        // Every ring spans the same period, in days, so that they all stay
+        // aligned on the calendar
+        const rangeStart = new Date(Math.min(...validSteps.map(({ item }) => item.startDate.valueOf())));
+        const rangeEnd = new Date(Math.max(...validSteps.map(({ item }) => item.endDate.valueOf())));
 
-            if (lastDayOfPreviousStep) {
-                // If there's a gap between the end of the previous step and the start of the new step, we add an dummy pie item:
-                let days = Math.round((item.startDate - lastDayOfPreviousStep) / (1000 * 60 * 60 * 24));
-                if (days > 0) {
+        if ((rangeEnd - rangeStart) > (20 * 365 * DAY)) {
+            series.push(crops);
+            return series;
+        }
 
-                    let pieItem = {
-                        'name': '',
-                        'value': days,
-                        'divId': '',
-                        'type': 'rotation_item',
-                        'startDate': new Date(lastDayOfPreviousStep.valueOf()), // Date de début
-                        'endDate': new Date(item.startDate.valueOf()), // Date de fin
-                        'duration': Math.round(days / 30),
-                        'description': '',
-                        'emphasis': { 'disabled': true },
-                        'select': { 'disabled': true },
-                        'tooltip': { 'show': false },
-                        'itemStyle': {
-                            'color': '#FFFFFF'
-                        }
-                    };
-
-                    crops.data.push(pieItem);
-                }
+        // An empty piece of a ring, for the days without any crop on it
+        const gapItem = (start, end) => ({
+            'name': '',
+            'value': (end - start) / DAY,
+            'divId': '',
+            'type': 'rotation_item',
+            'startDate': new Date(start.valueOf()),
+            'endDate': new Date(end.valueOf()),
+            'duration': Math.round((end - start) / DAY / 30),
+            'description': '',
+            'label': { 'show': false },
+            'labelLine': { 'show': false },
+            'emphasis': { 'disabled': true },
+            'select': { 'disabled': true },
+            'tooltip': { 'show': false },
+            'itemStyle': {
+                'color': '#FFFFFF'
             }
-
-
-            let days = Math.round((item.endDate - item.startDate) / (1000 * 60 * 60 * 24));
-            lastDayOfPreviousStep = new Date(item.endDate.valueOf());
-
-            let pieItem = {
-                'name': item.name,
-                'value': days,
-                'divId': 'Step_' + index,
-                'type': 'rotation_item',
-                'startDate': new Date(item.startDate.valueOf()), // Date de début
-                'endDate': new Date(item.endDate.valueOf()), // Date de fin
-                'duration': item.duration,
-                'description': self.getHTMLFormatedDescription(item.description)
-            };
-
-            if (pieItem.color != '#ffffff')
-                pieItem.itemStyle = { 'color': item.color };
-
-            crops.data.push(pieItem);
         });
 
+        // Fills a ring with the given steps, in chronological order: gaps get an
+        // empty piece and overlaps are cut, so that the ring stays proportional to time
+        const fillRing = (ring, ringSteps) => {
+            let cursor = rangeStart;
+
+            ringSteps.forEach(({ item, index }) => {
+                if (item.startDate > cursor)
+                    ring.data.push(gapItem(cursor, item.startDate));
+
+                const start = item.startDate > cursor ? item.startDate : cursor;
+                if (item.endDate <= start)
+                    return; // Entirely hidden by the previous step
+
+                let pieItem = {
+                    'name': item.name,
+                    'value': (item.endDate - start) / DAY,
+                    'divId': 'Step_' + index,
+                    'type': 'rotation_item',
+                    'startDate': new Date(item.startDate.valueOf()), // Date de début
+                    'endDate': new Date(item.endDate.valueOf()), // Date de fin
+                    'duration': item.duration,
+                    'description': self.getHTMLFormatedDescription(item.description)
+                };
+
+                if (item.color && item.color.toLowerCase() != '#ffffff')
+                    pieItem.itemStyle = { 'color': item.color };
+
+                ring.data.push(pieItem);
+                cursor = item.endDate;
+            });
+
+            if (rangeEnd > cursor)
+                ring.data.push(gapItem(cursor, rangeEnd));
+        };
+
+        const byStartDate = (a, b) => a.item.startDate - b.item.startDate;
+
+        fillRing(crops, validSteps.filter(({ item }) => !item.secondary_crop).sort(byStartDate));
         series.push(crops);
+
+        if (hasSecondaryCrops) {
+            let secondary = {
+                name: 'Cultures secondaires',
+                type: 'pie',
+                top: '40',
+                radius: radius.secondary,
+                label: {
+                    position: 'inside',
+                    rotate: 'tangential',
+                    fontSize: 10,
+                    color: '#333',
+                    // The ring is thin: cut the name to the length of its arc
+                    formatter: (params) => {
+                        const ringRadius = Math.min(self.chart.getWidth(), self.chart.getHeight() - 40) / 2 * 0.67;
+                        const arcLength = params.percent / 100 * 2 * Math.PI * ringRadius;
+                        const maxChars = Math.floor(arcLength / 5.5) - 1;
+                        const name = String(params.name);
+
+                        if (name.length <= maxChars)
+                            return name;
+
+                        return maxChars >= 3 ? name.slice(0, maxChars - 1).trim() + '…' : '';
+                    }
+                },
+                emphasis: {
+                    scaleSize: 3
+                },
+                data: []
+            };
+
+            fillRing(secondary, validSteps.filter(({ item }) => item.secondary_crop).sort(byStartDate));
+            series.push(secondary);
+        }
 
         // Create the calendar ring
         let months = {
             name: 'Months',
             type: 'pie',
             top: '40',
-            radius: ['60%', '70%'],
+            radius: radius.months,
             label: {
                 position: 'inner',
                 rotate: 'tangential'
@@ -1230,46 +1307,31 @@ class RotationRenderer {
 
         let monthsPerYear = new Map();
 
-        // Safety check to prevent infinite loops
-        if (!steps || steps.length === 0) {
-            series.push(months);
-            return series;
-        }
-
-        let startMonth = new Date(steps.at(0).startDate.valueOf());
-        let endDate = steps.at(-1).endDate;
-
-        // Safety check for valid dates and reasonable duration (max 20 years)
-        if (isNaN(startMonth.getTime()) ||
-            isNaN(endDate.getTime()) ||
-            startMonth >= endDate ||
-            (endDate - startMonth) > (20 * 365 * 24 * 60 * 60 * 1000)) {
-            series.push(months);
-            return series;
-        }
-
+        // Each month (cut to the rotation's period) weighs its number of days
+        let month = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), 1);
         let loopCount = 0;
-        const maxLoops = 240; // Max 20 years * 12 months
+        const maxLoops = 241; // Max 20 years * 12 months
 
-        while (startMonth < endDate && loopCount < maxLoops) {
-            const monthName = startMonth.toLocaleDateString(undefined, { month: 'short' });
-            const year = startMonth.getFullYear();
+        while (month < rangeEnd && loopCount < maxLoops) {
+            const nextMonth = new Date(month.getFullYear(), month.getMonth() + 1, 1);
+            const start = month > rangeStart ? month : rangeStart;
+            const end = nextMonth < rangeEnd ? nextMonth : rangeEnd;
+            const days = (end - start) / DAY;
+            const year = month.getFullYear();
 
-            months.data.push({
-                'name': monthName,
-                'value': 1,
-                'itemStyle': {
-                    'color': monthsColorScale[startMonth.getMonth()]
-                }
-            });
+            if (days > 0) {
+                months.data.push({
+                    'name': month.toLocaleDateString(undefined, { month: 'short' }),
+                    'value': days,
+                    'itemStyle': {
+                        'color': monthsColorScale[month.getMonth()]
+                    }
+                });
 
-            let currentMonthsPerYear = monthsPerYear.get(year);
-            if (currentMonthsPerYear == undefined)
-                currentMonthsPerYear = 0;
-            monthsPerYear.set(year, ++currentMonthsPerYear);
+                monthsPerYear.set(year, (monthsPerYear.get(year) ?? 0) + days);
+            }
 
-            // increment the current month
-            startMonth.setMonth(startMonth.getMonth() + 1);
+            month = nextMonth;
             loopCount++;
         }
 
@@ -1280,7 +1342,7 @@ class RotationRenderer {
             name: 'Years',
             type: 'pie',
             top: '40',
-            radius: ['45%', '60%'],
+            radius: radius.years,
             label: {
                 position: 'inner',
                 rotate: 'tangential',
@@ -1295,10 +1357,10 @@ class RotationRenderer {
             data: []
         };
 
-        monthsPerYear.forEach((nbMonths, year) => {
+        monthsPerYear.forEach((days, year) => {
             years.data.push({
                 'name': year,
-                'value': nbMonths
+                'value': days
             });
         });
 
